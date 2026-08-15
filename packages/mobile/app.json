@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Portal SFA",
+    "slug": "portal-sfa-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "portalsfa",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#0f2a52"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "cl.sfa.portalmobile"
+    },
+    "android": {
+      "package": "cl.sfa.portalmobile"
+    }
+  }
+}

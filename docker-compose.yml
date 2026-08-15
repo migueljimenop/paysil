@@ -1,0 +1,53 @@
+# Portal SFA - Sandbox interno (Fase 1)
+# Levanta el Directorio de Participantes, los IPC simulados y el gateway PSIP.
+#
+# Uso:
+#   pnpm generate:certs          # primero, para generar los certs mTLS de dev
+#   docker compose up --build
+services:
+  directory:
+    build: ./packages/directory-server
+    container_name: portal-sfa-directory
+    ports:
+      - "4200:4200"
+    environment:
+      PORT: 4200
+
+  sim-a:
+    build: ./packages/bank-simulator
+    container_name: portal-sfa-sim-a
+    depends_on: [directory]
+    ports:
+      - "4300:4300"
+    environment:
+      PORT: 4300
+      SIM_ID: sim-a
+      CERTS_BASE: /app/certs
+    volumes:
+      - ./certs:/app/certs:ro
+
+  sim-b:
+    build: ./packages/bank-simulator
+    container_name: portal-sfa-sim-b
+    ports:
+      - "4400:4400"
+    environment:
+      PORT: 4400
+      SIM_ID: sim-b
+      CERTS_BASE: /app/certs
+    volumes:
+      - ./certs:/app/certs:ro
+
+  gateway:
+    build: ./packages/backend-gateway
+    container_name: portal-sfa-gateway
+    depends_on: [directory, sim-a, sim-b]
+    ports:
+      - "4100:4100"
+    environment:
+      PORT: 4100
+      DIRECTORY_BASE_URL: http://directory:4200
+      CERTS_BASE: /app/certs
+      JWT_SIGNING_SECRET: ${JWT_SIGNING_SECRET:-dev-only-change-me}
+    volumes:
+      - ./certs:/app/certs:ro

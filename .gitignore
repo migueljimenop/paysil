@@ -1,0 +1,39 @@
+# Dependencias
+node_modules/
+.pnpm-store/
+*.tsbuildinfo
+dist/
+build/
+.next/
+out/
+coverage/
+.turbo/
+
+# Entorno y secretos (NUNCA subir)
+.env
+.env.local
+.env.*.local
+
+# Certificados y claves privadas (generados localmente)
+certs/
+!certs/README.md
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+
+# Sistema
+.DS_Store
+*.log
+npm-debug.log*
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+
+# Bases de datos locales
+*.sqlite
+*.db

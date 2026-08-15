@@ -1,0 +1,464 @@
+openapi: 3.1.0
+info:
+  title: IPC Simulado - Contrato de Proveedor de Cuentas (NCG 514 / Ley Fintec)
+  version: 0.1.0
+  description: >
+    Contrato OpenAPI 3.1 que debe implementar cada Institución Proveedora de
+    Cuentas (IPC) que participa del Sistema de Finanzas Abiertas (SFA) chileno.
+    Incluye registro dinámico de clientes (DCR), autorización OAuth2/OIDC con
+    Rich Authorization Requests (RFC 9396), iniciación de pagos (single y
+    recurrente) y notificaciones webhook.
+  license:
+    name: Aprendizaje
+servers:
+  - url: https://localhost:4300
+    description: Banco Simulado A (sandbox interno)
+
+tags:
+  - name: DCR
+    description: Dynamic Client Registration (RFC 7591/7592)
+  - name: Autorización
+    description: OAuth 2.0 / OIDC con RAR (RFC 9396)
+  - name: Iniciación de Pagos
+    description: Transferencia Electrónica de Fondos (TEF)
+  - name: Webhooks
+    description: Notificaciones hacia el PSIP
+
+security:
+  - mtls: []
+
+paths:
+  # ---------------------------------------------------------------- DCR
+  /register:
+    post:
+      tags: [DCR]
+      summary: Registro dinámico de un PSIP como cliente (RFC 7591)
+      operationId: dynamicClientRegistration
+      requestBody:
+        required: true
+        content:
+          application/jwt:
+            schema:
+              $ref: '#/components/schemas/ClientRegistrationRequest'
+      responses:
+        '201':
+          description: Cliente registrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /register/{client_id}:
+    get:
+      tags: [DCR]
+      summary: Consulta de registro de cliente (RFC 7592)
+      operationId: getClientRegistration
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      responses:
+        '200':
+          description: Registro de cliente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientRegistrationResponse'
+
+  # ------------------------------------------------------- Autorización
+  /authorize:
+    get:
+      tags: [Autorización]
+      summary: Endpoint de autorización OIDC (redirect flow del usuario)
+      operationId: authorize
+      parameters:
+        - name: client_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: response_type
+          in: query
+          required: true
+          schema: { enum: [code, code id_token] }
+        - name: redirect_uri
+          in: query
+          required: true
+          schema: { type: string, format: uri }
+        - name: scope
+          in: query
+          schema:
+            type: string
+            example: "openid payment_initiation"
+        - name: state
+          in: query
+          schema: { type: string }
+        - name: code_challenge
+          in: query
+          description: PKCE S256
+          schema: { type: string }
+        - name: code_challenge_method
+          in: query
+          schema: { enum: [S256] }
+        - name: request
+          in: query
+          description: >
+            JWT firmado (request object) con la solicitud de autorización
+            firmada y el `authorization_details` (RAR, RFC 9396).
+          schema: { type: string }
+      responses:
+        '302':
+          description: Redirección al redirect_uri con code/error
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /oauth/token:
+    post:
+      tags: [Autorización]
+      summary: Endpoint de token OAuth2 (JWT no opaco con authorization_details)
+      operationId: token
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                grant_type: { enum: [authorization_code, client_credentials], type: string }
+                code: { type: string }
+                redirect_uri: { type: string, format: uri }
+                client_id: { type: string }
+                client_secret: { type: string }
+                code_verifier: { type: string }
+      responses:
+        '200':
+          description: Token de acceso JWT (no opaco)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  # -------------------------------------------------- Iniciación de pagos
+  /payments:
+    post:
+      tags: [Iniciación de Pagos]
+      summary: Inicia una TEF (single o recurrente) en nombre del titular
+      operationId: initiatePayment
+      security:
+        - mtls: []
+          oauth2_access_token: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Clave de idempotencia única por solicitud (obligatoria)
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentInitiationRequest'
+      responses:
+        '202':
+          description: Aceptado (se procesa en el sistema de pagos subyacente)
+          headers:
+            Idempotency-Key:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentInitiationResponse'
+        '409':
+          description: Clave de idempotencia duplicada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Error de validación de negocio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /payments/{paymentId}:
+    get:
+      tags: [Iniciación de Pagos]
+      summary: Consulta el estado de un pago
+      operationId: getPaymentStatus
+      security:
+        - mtls: []
+          oauth2_access_token: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: Estado del pago
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentStatusResponse'
+
+  # ---------------------------------------------------- Revocación (PSIP)
+  /consents/{consent_id}/revocations:
+    post:
+      tags: [Autorización]
+      summary: El PSIP solicita revocar un consentimiento (Grant Management)
+      operationId: revokeConsent
+      security:
+        - mtls: []
+          oauth2_access_token: []
+      parameters:
+        - $ref: '#/components/parameters/ConsentId'
+      responses:
+        '204':
+          description: Consentimiento revocado
+
+  # --------------------------------------------------------- Webhook PSIP
+  /webhooks/consent-revoked:
+    post:
+      tags: [Webhooks]
+      summary: El IPC notifica al PSIP la revocación de un consentimiento (SLA ≤ 5 min)
+      description: >
+        Llamada saliente del IPC hacia el `revocation_callback_url` del PSIP.
+        Se documenta aquí para el contrato del simulador y del conector.
+      operationId: notifyConsentRevoked
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentRevokedWebhook'
+      responses:
+        '204':
+          description: Recibido correctamente por el PSIP
+
+components:
+  securitySchemes:
+    mtls:
+      type: mutualTLS
+      description: mTLS sobre TLS 1.3 con certificado X.509v3 EV del PSIP
+    oauth2_access_token:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: /authorize
+          tokenUrl: /oauth/token
+          scopes:
+            openid: Identidad
+            payment_initiation: Iniciar pagos
+
+  parameters:
+    ClientId:
+      name: client_id
+      in: path
+      required: true
+      schema: { type: string }
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string }
+    ConsentId:
+      name: consent_id
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: Solicitud inválida
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Account:
+      type: object
+      required: [schemeName, identification]
+      properties:
+        schemeName:
+          type: string
+          enum: [CL, IBAN, ACCOUNT]
+          description: Código de identificación de cuenta
+        identification:
+          type: string
+          example: "1234567890"
+        bankCode:
+          type: string
+          example: "001"
+
+    Party:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: "Juan Pérez" }
+        taxId:
+          type: string
+          example: "12345678-5"
+
+    Amount:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,2})?$'
+          example: "15000.00"
+        currency:
+          type: string
+          enum: [CLP]
+
+    Purpose:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          maxLength: 300
+          description: Texto libre en español, informativo (no restrictivo)
+          example: "Autorizo a Portal SFA a iniciar pagos desde mi cuenta"
+        expiresAt:
+          type: string
+          format: date-time
+
+    AuthorizationDetails:
+      type: object
+      required: [type, paymentType, debtorAccount, creditorAccount]
+      properties:
+        type:
+          type: string
+          enum: [openbanking_payment_initiation]
+        consent_id: { type: string }
+        paymentType:
+          type: string
+          enum: [PAYMENT_SINGLE, PAYMENT_RECURRENT]
+        recurringFrequency:
+          type: string
+          enum: [DAILY, WEEKLY, MONTHLY, YEARLY, CUSTOM]
+        recurringMaxAmount:
+          $ref: '#/components/schemas/Amount'
+        purpose: { $ref: '#/components/schemas/Purpose' }
+        initiatingParty: { $ref: '#/components/schemas/Party' }
+        debtorAccount: { $ref: '#/components/schemas/Account' }
+        creditorAccount: { $ref: '#/components/schemas/Account' }
+        revocation_callback_url:
+          type: string
+          format: uri
+
+    ClientRegistrationRequest:
+      type: object
+      description: JWT firmado con los metadatos de cliente (RFC 7591)
+      properties:
+        redirect_uris:
+          type: array
+          items: { type: string, format: uri }
+        token_endpoint_auth_method:
+          type: string
+          enum: [private_key_jwt, tls_client_auth]
+        grant_types:
+          type: array
+          items: { type: string, enum: [authorization_code] }
+        response_types:
+          type: array
+          items: { type: string }
+        jwks:
+          type: object
+          description: JWK pública del PSIP para firma de tokens/request objects
+
+    ClientRegistrationResponse:
+      type: object
+      required: [client_id]
+      properties:
+        client_id: { type: string }
+        client_id_issued_at: { type: integer }
+        client_secret: { type: string }
+        client_secret_expires_at: { type: integer, nullable: true }
+        redirect_uris:
+          type: array
+          items: { type: string }
+        jwks: { type: object }
+        token_endpoint_auth_method: { type: string }
+
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+          description: JWT no opaco; incluye `authorization_details` como claim
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer }
+        id_token: { type: string }
+        scope: { type: string }
+
+    PaymentInitiationRequest:
+      type: object
+      required: [consentId, debtorAccount, creditorAccount, amount]
+      properties:
+        consentId: { type: string }
+        debtor: { $ref: '#/components/schemas/Party' }
+        debtorAccount: { $ref: '#/components/schemas/Account' }
+        creditor: { $ref: '#/components/schemas/Party' }
+        creditorAccount: { $ref: '#/components/schemas/Account' }
+        amount: { $ref: '#/components/schemas/Amount' }
+        remittanceInformation: { type: string }
+        paymentType: { $ref: '#/components/schemas/PaymentType' }
+        recurringFrequency: { type: string, enum: [DAILY, WEEKLY, MONTHLY, YEARLY, CUSTOM] }
+        recurringMaxAmount: { $ref: '#/components/schemas/Amount' }
+
+    PaymentType:
+      type: string
+      enum: [PAYMENT_SINGLE, PAYMENT_RECURRENT]
+
+    PaymentStatus:
+      type: string
+      enum: [ACCEPTED, PENDING, REJECTED, EXECUTED, SETTLED, FAILED, CANCELLED]
+
+    PaymentInitiationResponse:
+      type: object
+      required: [paymentId, status, createdAt]
+      properties:
+        paymentId: { type: string }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        createdAt: { type: string, format: date-time }
+        iso20022MessageId: { type: string }
+
+    PaymentStatusResponse:
+      type: object
+      required: [paymentId, status, updatedAt]
+      properties:
+        paymentId: { type: string }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        statusReason: { type: string }
+        updatedAt: { type: string, format: date-time }
+
+    ConsentRevokedWebhook:
+      type: object
+      required: [eventType, consentId, revokedAt, signature]
+      properties:
+        eventType:
+          type: string
+          enum: [CONSENT_REVOKED]
+        consentId: { type: string }
+        revokedAt: { type: string, format: date-time }
+        reason: { type: string }
+        signature:
+          type: string
+          description: Firma FAPI2.0 (JWS) del cuerpo para no repudio
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details: { type: object }
