@@ -4,15 +4,18 @@ import {
   Get,
   Post,
   Param,
+  UseGuards,
 } from "@nestjs/common";
 import type { AuthorizationDetails } from "@paysil/shared";
 import { ConsentsService } from "./consents.service";
+import { AuthGuard } from "../auth/auth.guard";
 
 /**
  * Panel de control de consentimientos del PSIP. Expone los estados
  * (Pendiente/Rechazado/Autorizado/Revocado/Expirado) al front-end.
  */
 @Controller("api/consents")
+@UseGuards(AuthGuard)
 export class ConsentsController {
   constructor(private readonly consents: ConsentsService) {}
 

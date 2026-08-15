@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import type { Consent } from "@paysil/shared";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/useAuth";
 
 export default function ConsentsPage() {
+  const { loading } = useAuth();
   const [consents, setConsents] = useState<Consent[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,6 +21,8 @@ export default function ConsentsPage() {
   useEffect(() => {
     void load();
   }, []);
+
+  if (loading) return <p className="muted">Cargando...</p>;
 
   async function revoke(id: string) {
     await api.revokeConsent(id);

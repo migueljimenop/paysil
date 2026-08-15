@@ -7,6 +7,7 @@ import {
   Post,
   Query,
   Res,
+  UseGuards,
 } from "@nestjs/common";
 import type { Response } from "express";
 import type {
@@ -15,6 +16,7 @@ import type {
   PaymentStatusResponse,
 } from "@paysil/shared";
 import { PaymentsService } from "./payments.service";
+import { AuthGuard } from "../auth/auth.guard";
 
 /**
  * API del PSIP consumida por la app web/móvil.
@@ -25,6 +27,7 @@ export class PaymentsController {
 
   /** Paso 1: crea el consentimiento y devuelve la URL de autorización (redirect). */
   @Post("payments/authorize")
+  @UseGuards(AuthGuard)
   async authorize(
     @Body()
     body: {
@@ -55,6 +58,7 @@ export class PaymentsController {
 
   /** Ejecución directa de un pago (demo/tests), con idempotencia por header. */
   @Post("payments/execute")
+  @UseGuards(AuthGuard)
   async execute(
     @Headers("Idempotency-Key") idempotencyKey: string,
     @Body()
@@ -80,8 +84,16 @@ export class PaymentsController {
     });
   }
 
+  /** Historial persistido de transferencias. */
+  @Get("payments/history")
+  @UseGuards(AuthGuard)
+  history() {
+    return this.payments.history();
+  }
+
   /** Consulta de estado de un pago. */
   @Get("payments/:ipcId/:paymentId/status")
+  @UseGuards(AuthGuard)
   status(
     @Param("ipcId") ipcId: string,
     @Param("paymentId") paymentId: string

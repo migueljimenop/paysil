@@ -1,9 +1,10 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { PaymentInitiationResponse } from "@paysil/shared";
 import { api, type AuthorizeResult } from "@/lib/api";
+import { useAuth } from "@/lib/useAuth";
 
 interface Draft {
   consentId: string;
@@ -11,11 +12,20 @@ interface Draft {
   amount: string;
   debtorAccount: string;
   creditorAccount: string;
+  paymentType: "PAYMENT_SINGLE" | "PAYMENT_RECURRENT";
+  recurringFrequency?: string;
 }
 
 function PagosContent() {
+  const router = useRouter();
   const search = useSearchParams();
+  const { loading } = useAuth();
   const [ipcId, setIpcId] = useState("sim-a");
+  const [paymentType, setPaymentType] = useState<
+    "PAYMENT_SINGLE" | "PAYMENT_RECURRENT"
+  >("PAYMENT_SINGLE");
+  const [recurringFrequency, setRecurringFrequency] = useState("MONTHLY");
+  const [recurringMaxAmount, setRecurringMaxAmount] = useState("100000.00");
   const [amount, setAmount] = useState("15000.00");
   const [debtorAccount, setDebtorAccount] = useState("001-00012345-6");
   const [creditorAccount, setCreditorAccount] = useState("002-00098765-4");
@@ -45,15 +55,22 @@ function PagosContent() {
               identification: d.creditorAccount,
             },
             amount: { amount: d.amount, currency: "CLP" },
-            paymentType: "PAYMENT_SINGLE",
+            paymentType: d.paymentType,
+            recurringFrequency: d.recurringFrequency as
+              | "DAILY"
+              | "WEEKLY"
+              | "MONTHLY"
+              | "YEARLY"
+              | "CUSTOM"
+              | undefined,
             idempotencyKey: crypto.randomUUID(),
           });
           setResult(r);
+          sessionStorage.removeItem(`draft:${consentId}`);
         } catch (e) {
           setError((e as Error).message);
         } finally {
           setBusy(false);
-          sessionStorage.removeItem(`draft:${consentId}`);
         }
       }
     }
@@ -63,6 +80,8 @@ function PagosContent() {
     void run();
   }, [run]);
 
+  if (loading) return <p className="muted">Cargando...</p>;
+
   async function submit() {
     setError(null);
     setResult(null);
@@ -70,15 +89,37 @@ function PagosContent() {
     try {
       const details = {
         type: "openbanking_payment_initiation" as const,
-        paymentType: "PAYMENT_SINGLE" as const,
+        paymentType,
         debtorAccount: { schemeName: "CL" as const, identification: debtorAccount },
         creditorAccount: { schemeName: "CL" as const, identification: creditorAccount },
         purpose: { text: purpose },
+        ...(paymentType === "PAYMENT_RECURRENT"
+          ? {
+              recurringFrequency: recurringFrequency as
+                | "DAILY"
+                | "WEEKLY"
+                | "MONTHLY"
+                | "YEARLY"
+                | "CUSTOM",
+              recurringMaxAmount: {
+                amount: recurringMaxAmount,
+                currency: "CLP" as const,
+              },
+            }
+          : {}),
       };
       const auth: AuthorizeResult = await api.authorize(ipcId, details);
       sessionStorage.setItem(
         `draft:${auth.consentId}`,
-        JSON.stringify({ consentId: auth.consentId, ipcId, amount, debtorAccount, creditorAccount })
+        JSON.stringify({
+          consentId: auth.consentId,
+          ipcId,
+          amount,
+          debtorAccount,
+          creditorAccount,
+          paymentType,
+          recurringFrequency,
+        })
       );
       // Redirect flow: el usuario autoriza en el banco (el PSIP no ve credenciales).
       window.location.href = auth.authorizeUrl;
@@ -106,6 +147,37 @@ function PagosContent() {
           <option value="sim-c">Banco Simulado C</option>
         </select>
 
+        <label>Tipo de pago</label>
+        <select
+          value={paymentType}
+          onChange={(e) =>
+            setPaymentType(e.target.value as typeof paymentType)
+          }
+        >
+          <option value="PAYMENT_SINGLE">Único</option>
+          <option value="PAYMENT_RECURRENT">Recurrente</option>
+        </select>
+
+        {paymentType === "PAYMENT_RECURRENT" && (
+          <>
+            <label>Frecuencia</label>
+            <select
+              value={recurringFrequency}
+              onChange={(e) => setRecurringFrequency(e.target.value)}
+            >
+              <option value="DAILY">Diaria</option>
+              <option value="WEEKLY">Semanal</option>
+              <option value="MONTHLY">Mensual</option>
+              <option value="YEARLY">Anual</option>
+            </select>
+            <label>Monto máximo por ejecución (CLP)</label>
+            <input
+              value={recurringMaxAmount}
+              onChange={(e) => setRecurringMaxAmount(e.target.value)}
+            />
+          </>
+        )}
+
         <label>Cuenta de origen (cuenta en el banco)</label>
         <input value={debtorAccount} onChange={(e) => setDebtorAccount(e.target.value)} />
 
@@ -123,7 +195,7 @@ function PagosContent() {
           rows={3}
         />
 
-        <button disabled={busy} onClick={submit}>
+        <button disabled={busy} onClick={() => void submit()}>
           {busy ? "Redirigiendo al banco..." : "Autorizar y pagar"}
         </button>
         <p className="muted">

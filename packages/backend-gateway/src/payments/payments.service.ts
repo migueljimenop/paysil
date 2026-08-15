@@ -12,6 +12,7 @@ import type {
 import { DirectoryClient } from "../directory/directory.client";
 import { ConsentsService } from "../consents/consents.service";
 import { SecurityService } from "../security/security.service";
+import { StorageService, type StoredPayment } from "../storage/storage.service";
 
 interface TokenBundle {
   access_token: string;
@@ -32,7 +33,8 @@ export class PaymentsService {
   constructor(
     private readonly directory: DirectoryClient,
     private readonly consents: ConsentsService,
-    private readonly security: SecurityService
+    private readonly security: SecurityService,
+    private readonly storage: StorageService
   ) {}
 
   /** Llamada HTTPS con mTLS hacia un IPC del sandbox. */
@@ -173,7 +175,25 @@ export class PaymentsService {
     });
 
     this.consents.transition(request.consentId, "AUTORIZADO", "USER", "Pago autorizado");
-    return res.body as PaymentInitiationResponse;
+    const response = res.body as PaymentInitiationResponse;
+    this.storage.upsertPayment({
+      id: response.paymentId,
+      ipcId,
+      consentId: request.consentId,
+      paymentId: response.paymentId,
+      status: response.status,
+      amount: request.amount.amount,
+      currency: request.amount.currency,
+      paymentType: request.paymentType,
+      createdAt: response.createdAt,
+      updatedAt: response.createdAt,
+    });
+    return response;
+  }
+
+  /** Historial persistido de transferencias. */
+  history(): StoredPayment[] {
+    return this.storage.listPayments();
   }
 
   /** Consulta el estado de un pago. */

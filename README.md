@@ -104,3 +104,14 @@ pnpm --filter @paysil/web dev
 3. ⛔ **Producción**: solo tras el registro como PSIP ante la CMF, garantías
    exigidas, certificado EV y informe de conformidad FAPI 2.0/OIDF de un
    tercero independiente.
+
+## Capacidades implementadas (Fase 1)
+
+- **Autenticación web**: sesión JWT por cookie httpOnly en el gateway
+  (`/api/auth/login|logout|me`), página `/login` y rutas protegidas. Usuarios
+  demo: `demo` / `demo123` (configurables vía `MOCK_USERS`).
+- **Pagos recurrentes**: TEF recurrente (monto fijo/variable) con frecuencia y
+  monto máximo, end-to-end en la app web.
+- **Historial persistido**: `StorageService` persiste pagos y consentimientos
+  en `DATA_FILE` (JSON); se sirve en `/api/payments/history` y en la página
+  `/historial`.

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
+import { SessionBar } from "./SessionBar";
 
 export const metadata: Metadata = {
   title: "Portal SFA",
@@ -23,7 +24,9 @@ export default function RootLayout({
     <html lang="es">
       <body>
         <header className="topbar">
-          <span className="brand">Portal SFA</span>
+          <Link href="/" className="brand" style={{ color: "#fff", textDecoration: "none" }}>
+            Portal SFA
+          </Link>
           <nav>
             {nav.map((n) => (
               <Link key={n.href} href={n.href} className="navlink">
@@ -31,9 +34,11 @@ export default function RootLayout({
               </Link>
             ))}
           </nav>
+          <SessionBar />
         </header>
         <main className="container">{children}</main>
       </body>
     </html>
   );
 }
+

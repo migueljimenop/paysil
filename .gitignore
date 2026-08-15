@@ -37,3 +37,6 @@ npm-debug.log*
 # Bases de datos locales
 *.sqlite
 *.db
+
+# Datos locales del PSIP (historial/consentimientos)
+data/

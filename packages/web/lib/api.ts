@@ -12,12 +12,31 @@ import type {
  */
 const GATEWAY_URL = process.env.NEXT_PUBLIC_GATEWAY_URL ?? "http://localhost:4100";
 
+export interface AuthorizeResult {
+  consentId: string;
+  authorizeUrl: string;
+}
+
+export interface StoredPayment {
+  id: string;
+  ipcId: string;
+  consentId: string;
+  paymentId: string;
+  status: string;
+  amount: string;
+  currency: string;
+  paymentType: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 async function request<T>(
   path: string,
   init?: RequestInit
 ): Promise<T> {
   const res = await fetch(`${GATEWAY_URL}${path}`, {
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    credentials: "include",
     ...init,
   });
   if (!res.ok) {
@@ -28,13 +47,24 @@ async function request<T>(
   return (await res.json()) as T;
 }
 
-export interface AuthorizeResult {
-  consentId: string;
-  authorizeUrl: string;
-}
-
 export const api = {
-  /** Paso 1: solicita autorización (crea consentimiento + URL de redirect). */
+  // ------------------------------------------------------------ Autenticación
+  login(username: string, password: string) {
+    return request<{ ok: boolean }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+  },
+
+  logout() {
+    return request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+  },
+
+  me() {
+    return request<{ username: string; sub: string }>("/api/auth/me");
+  },
+
+  // ----------------------------------------------------------------- Pagos
   authorize(ipcId: string, details: AuthorizationDetails) {
     return request<AuthorizeResult>("/api/payments/authorize", {
       method: "POST",
@@ -42,7 +72,6 @@ export const api = {
     });
   },
 
-  /** Paso 2: ejecuta el pago con el code devuelto por el banco. */
   executePayment(input: {
     ipcId: string;
     consentId: string;
@@ -51,6 +80,8 @@ export const api = {
     creditorAccount: AuthorizationDetails["creditorAccount"];
     amount: { amount: string; currency: "CLP" };
     paymentType: AuthorizationDetails["paymentType"];
+    recurringFrequency?: AuthorizationDetails["recurringFrequency"];
+    recurringMaxAmount?: AuthorizationDetails["recurringMaxAmount"];
     idempotencyKey: string;
   }) {
     return request<PaymentInitiationResponse>("/api/payments/execute", {
@@ -64,21 +95,25 @@ export const api = {
         creditorAccount: input.creditorAccount,
         amount: input.amount,
         paymentType: input.paymentType,
+        recurringFrequency: input.recurringFrequency,
+        recurringMaxAmount: input.recurringMaxAmount,
       }),
     });
   },
 
-  /** Panel de consentimientos. */
+  history() {
+    return request<StoredPayment[]>("/api/payments/history");
+  },
+
+  // ---------------------------------------------------------- Consentimientos
   consents() {
     return request<Consent[]>("/api/consents");
   },
 
-  /** Revoca un consentimiento desde el PSIP. */
   revokeConsent(id: string) {
     return request<Consent>(`/api/consents/${id}/revoke`, { method: "POST" });
   },
 
-  /** Estado de un pago. */
   paymentStatus(ipcId: string, paymentId: string) {
     return request<PaymentStatusResponse>(
       `/api/payments/${ipcId}/${paymentId}/status`
